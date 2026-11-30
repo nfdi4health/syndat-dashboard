@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { initAnalytics } from './analytics';
 import reportWebVitals from './reportWebVitals';
 
 // Importing the Bootstrap CSS
@@ -9,6 +10,8 @@ import './index.css';
 
 const container = document.getElementById('root') as HTMLElement;
 const root = createRoot(container);
+
+initAnalytics();
 root.render(<App />);
 
 // If you want to start measuring performance in your app, pass a function

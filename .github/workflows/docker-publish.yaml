@@ -32,6 +32,9 @@ jobs:
       working-directory: frontend
       run: |
         echo "REACT_APP_API_BASE_URL=https://api.syndat.scai.fraunhofer.de" > .env
+        # The published artifacts carry the public instance's analytics id;
+        # local and self-hosted builds leave VITE_GA_MEASUREMENT_ID unset.
+        echo "VITE_GA_MEASUREMENT_ID=G-1J364P2R8H" >> .env
         if [ -f package-lock.json ]; then
           npm ci
         else
