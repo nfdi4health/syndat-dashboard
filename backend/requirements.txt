@@ -1,8 +1,8 @@
 aiofiles==25.1.0
-uvicorn==0.54.0
+uvicorn==0.55.0
 python-multipart==0.0.34
 numpy==1.26.4
-fastapi==0.165.0
+fastapi==0.165.1
 pydantic==2.14.4
 starlette==1.10.0
 anonymeter==1.1.0
