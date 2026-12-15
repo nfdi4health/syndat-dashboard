@@ -2,6 +2,12 @@ import numpy as np
 from anonymeter.evaluators import SinglingOutEvaluator, LinkabilityEvaluator, InferenceEvaluator
 
 
+# The evaluators simulate attacks on random splits, so the three risks carry a
+# small run-to-run variance. anonymeter's seed parameter does not cover all of
+# that randomness, which is why the quality scores are reproducible while the
+# privacy estimates are a sample of the attack.
+
+
 def get_singling_out_risk(real_data, synthetic_data, control_data=None, n_attacks=100):
     if real_data is None or synthetic_data is None:
         return np.nan

@@ -47,34 +47,57 @@ def load_data_decoded(output_path, row_limit=sanity.MAX_PROCESSING_ROWS):
     return sanity.load_prepared_pair(output_path, row_limit=row_limit)
 
 
-def load_data_encoded(directory_name):
-    df_real = load_real_patients_encoded(directory_name)
-    df_virtual = load_virtual_patients_encoded(directory_name)
-    df_real = encode_numerical_columns(df_real)
-    df_virtual = encode_numerical_columns(df_virtual)
-    return df_real, df_virtual
+def _categorical_columns(real, virtual):
+    """Columns that need encoding before they can enter a numeric model."""
+    return [
+        column
+        for column in real.columns
+        if not (is_numeric_dtype(real[column]) and is_numeric_dtype(virtual[column]))
+    ]
 
 
-def load_real_patients_encoded(directory_name):
-    real = directory_name + "/main_RealPPts.csv"
-    df_real = pd.read_csv(real)
-    return df_real
+def encode_categorical_columns(real, virtual):
+    """Label-encode categorical columns on a category space shared by both frames.
+
+    anonymeter and scikit-learn need fully numeric frames, so categorical
+    levels have to become numbers. Per-frame ``astype('category').cat.codes``
+    derives the codes from the levels that happen to occur in that frame, so
+    the same label can end up with a different code in the real and in the
+    synthetic data. Building one dtype per column from both frames keeps
+    identical labels on identical codes.
+
+    The score helpers are not given these frames: syndat's metrics handle
+    categorical dtypes themselves.
+    """
+    real_encoded = real.copy()
+    virtual_encoded = virtual.copy()
+    for column in _categorical_columns(real, virtual):
+        categories = sorted(
+            {
+                str(value)
+                for frame in (real_encoded, virtual_encoded)
+                for value in frame[column].dropna().unique()
+            }
+        )
+        dtype = pd.CategoricalDtype(categories=categories, ordered=False)
+        real_encoded[column] = real_encoded[column].astype("string").astype(dtype).cat.codes
+        virtual_encoded[column] = virtual_encoded[column].astype("string").astype(dtype).cat.codes
+    return real_encoded, virtual_encoded
 
 
-def load_virtual_patients_encoded(directory_name):
-    virtual = directory_name + "/main_VirtualPPts.csv"
-    df_virtual = pd.read_csv(virtual)
-    return df_virtual
+def one_hot_encode(real, virtual):
+    """One-hot encode categorical columns against the categories of both frames.
 
-
-def encode_numerical_columns(patient_data):
-    # check all columns for non-numeric (categorical) datasets and encode
-    tmp = patient_data.copy()
-    for column in tmp:
-        if not is_numeric_dtype(tmp[column]):
-            tmp[column] = tmp[column].astype('category')
-            tmp[column] = tmp[column].cat.codes
-    return tmp
+    Used where a correlation matrix has to cover categorical features too.
+    Both frames are encoded together so they end up with the same dummy
+    columns in the same order.
+    """
+    categorical = _categorical_columns(real, virtual)
+    if not categorical:
+        return real.copy(), virtual.copy()
+    combined = pd.concat([real, virtual], keys=["real", "virtual"])
+    combined = pd.get_dummies(combined, columns=categorical, dtype=float)
+    return combined.xs("real"), combined.xs("virtual")
 
 
 def decode_numerical_columns(df):
