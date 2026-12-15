@@ -2,6 +2,7 @@ import io
 import os
 import shutil
 import tempfile
+import threading
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPBasicCredentials
 
@@ -77,6 +78,19 @@ class ColumnConstraintList(BaseModel):
 
 
 logger = logging.getLogger("uvicorn.info")
+
+# The processing endpoints do CPU bound work (syndat/pandas/numpy). Their
+# handlers are plain ``def`` functions, so Starlette runs them in the worker
+# threadpool and the event loop stays free to answer other requests such as
+# the progress polls of the Input view. The lock then serialises the heavy
+# computations: running them concurrently on one pod only thrashes a single
+# CPU and multiplies the peak memory footprint without getting faster.
+_processing_lock = threading.Lock()
+
+
+def _run_processing(task):
+    with _processing_lock:
+        task()
 
 
 def _json_safe_metric(value):
@@ -356,81 +370,84 @@ def export_plots(identifier: str):
 
 
 @app.patch("/datasets/default/results/auc", status_code=201, tags=["processing"])
-async def process_auc():
-    processing.process_auc("default")
+def process_auc():
+    _run_processing(lambda: processing.process_auc("default"))
     return {"message:": "Successfully finished processing."}
 
 
 @app.patch("/datasets/default/results/jsd", status_code=201, tags=["processing"])
-async def process_jsd():
-    processing.process_jsd("default")
+def process_jsd():
+    _run_processing(lambda: processing.process_jsd("default"))
     return {"message:": "Successfully finished processing."}
 
 
 @app.patch("/datasets/default/results/norm", status_code=201, tags=["processing"])
-async def process_norm():
-    processing.process_norm("default")
+def process_norm():
+    _run_processing(lambda: processing.process_norm("default"))
     return {"message:": "Successfully finished processing."}
 
 
 @app.patch("/datasets/default/results/risk_linkability", status_code=201, tags=["processing"])
-async def process_linkability_risk():
-    processing.process_linkability_risk("default")
+def process_linkability_risk():
+    _run_processing(lambda: processing.process_linkability_risk("default"))
     return {"message:": "Successfully finished processing."}
 
 
 @app.patch("/datasets/default/results/risk_inference", status_code=201, tags=["processing"])
-async def process_inference_risk():
-    processing.process_inference_risk("default")
+def process_inference_risk():
+    _run_processing(lambda: processing.process_inference_risk("default"))
     return {"message:": "Successfully finished processing."}
 
 
 @app.patch("/datasets/default/results/risk_singling_out", status_code=201, tags=["processing"])
-async def process_singling_out_risk():
-    processing.process_singling_out_risk("default")
+def process_singling_out_risk():
+    _run_processing(lambda: processing.process_singling_out_risk("default"))
     return {"message:": "Successfully finished processing."}
 
 
 @app.patch("/datasets/default/results/column_types", status_code=201, tags=["processing"])
-async def process_column_types():
-    processing.get_column_types("default")
+def process_column_types():
+    _run_processing(lambda: processing.get_column_types("default"))
     return {"message:": "Successfully finished processing."}
 
 
 @app.patch("/datasets/default/results/tsne", status_code=201, tags=["processing"])
-async def process_tsne():
-    processing.process_tsne("default")
+def process_tsne():
+    _run_processing(lambda: processing.process_tsne("default"))
     return {"message:": "Successfully finished processing."}
 
 
 @app.patch("/datasets/default/results/outliers", status_code=201, tags=["processing"])
-async def process_outliers():
-    processing.get_outlier_scores("default")
+def process_outliers():
+    _run_processing(lambda: processing.get_outlier_scores("default"))
     return {"message:": "Successfully finished processing."}
 
 
 @app.patch("/datasets/default/plots/violin", status_code=201, tags=["processing"])
-async def process_violin_plots():
-    plots_dir = "datasets/default/plots/violin"
-    staging_dir = tempfile.mkdtemp(prefix="violin-", dir="datasets/default/plots")
-    try:
-        # Render next to the target first so a validation or plotting failure
-        # leaves the previously generated plots untouched.
-        processing.create_violin_plots("default", store_destination=staging_dir)
-        fresh = set(os.listdir(staging_dir))
-        for name in fresh:
-            os.replace(os.path.join(staging_dir, name), os.path.join(plots_dir, name))
-        for name in os.listdir(plots_dir):
-            if name not in fresh:
-                os.remove(os.path.join(plots_dir, name))
-    finally:
-        shutil.rmtree(staging_dir, ignore_errors=True)
+def process_violin_plots():
+    def render_plots():
+        plots_dir = "datasets/default/plots/violin"
+        staging_dir = tempfile.mkdtemp(prefix="violin-", dir="datasets/default/plots")
+        try:
+            # Render next to the target first so a validation or plotting failure
+            # leaves the previously generated plots untouched.
+            processing.create_violin_plots("default", store_destination=staging_dir)
+            fresh = set(os.listdir(staging_dir))
+            for name in fresh:
+                os.replace(os.path.join(staging_dir, name), os.path.join(plots_dir, name))
+            for name in os.listdir(plots_dir):
+                if name not in fresh:
+                    os.remove(os.path.join(plots_dir, name))
+        finally:
+            shutil.rmtree(staging_dir, ignore_errors=True)
+
+    _run_processing(render_plots)
     return {"message:": "Successfully finished processing."}
 
 
 @app.patch("/datasets/default/plots/correlation", status_code=201, tags=["processing"])
-async def process_correlation_plots():
-    processing.create_correlation_plots("default")
+def process_correlation_plots():
+    _run_processing(lambda: processing.create_correlation_plots("default"))
     return {"message:": "Successfully finished processing."}
 
 
@@ -502,7 +519,7 @@ def create_new_dataset_based_on_current_results(identifier: str):
 
 
 @app.post("/datasets/{identifier}/patients/synthetic/search", tags=["search"])
-async def filter_synthetic_patients(identifier: str, data: ColumnConstraintList):
+def filter_synthetic_patients(identifier: str, data: ColumnConstraintList):
     root, patients_dir = resolve_dataset_path(identifier, "patients")
     if not patients_dir.startswith(root + os.sep):
         raise HTTPException(status_code=400, detail="Invalid dataset identifier.")
