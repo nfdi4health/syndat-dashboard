@@ -59,6 +59,8 @@ identify outliers and features that differ between original and synthetic data.
 
 SYNDAT Dashboard does not store real data and will only use it for score calculation during runtime.
 
+The [`demo-data/`](demo-data) folder contains example data that can be used for testing on the input page.
+
 ## Running locally
 
 The dashboard can be deployed locally at data-holding institutions.
