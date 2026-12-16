@@ -259,3 +259,81 @@ def test_violin_processing_replaces_plots_on_success(api_client):
     assert "stale.png" not in names
     assert {"age.png", "sex.png"} <= names
     assert not [name for name in os.listdir("datasets/default/plots") if name.startswith("violin-")]
+
+
+def test_processing_does_not_block_the_event_loop(api_client, monkeypatch):
+    """A running computation must not stall unrelated requests.
+
+    The processing handlers are plain ``def`` functions, so Starlette runs
+    them in the worker threadpool. Previously they were ``async def`` and
+    blocked the event loop for the whole computation, which made the proxy in
+    front of the API time out and the dashboard report spurious 504 errors.
+    """
+    import threading
+    import time
+
+    from api import processing
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_process_norm(dataset_name):
+        started.set()
+        release.wait(10)
+
+    monkeypatch.setattr(processing, "process_norm", slow_process_norm)
+
+    worker = threading.Thread(
+        target=lambda: api_client.patch("/datasets/default/results/norm")
+    )
+    worker.start()
+    try:
+        assert started.wait(5), "processing never started"
+
+        began = time.monotonic()
+        assert api_client.get("/version").status_code == 200
+        elapsed = time.monotonic() - began
+    finally:
+        release.set()
+        worker.join()
+
+    assert elapsed < 2, f"event loop was blocked for {elapsed:.1f}s"
+
+
+def test_processing_requests_do_not_overlap(api_client, monkeypatch):
+    """Heavy computations run one at a time, not in parallel threads."""
+    import threading
+    import time
+
+    from api import processing
+
+    lock = threading.Lock()
+    active = 0
+    peak = 0
+
+    def track():
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        time.sleep(0.2)
+        with lock:
+            active -= 1
+
+    monkeypatch.setattr(processing, "process_norm", lambda dataset_name: track())
+    monkeypatch.setattr(processing, "process_jsd", lambda dataset_name: track())
+
+    workers = [
+        threading.Thread(
+            target=lambda resource=resource: api_client.patch(
+                f"/datasets/default/{resource}"
+            )
+        )
+        for resource in ("results/norm", "results/jsd", "results/auc")
+    ]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join()
+
+    assert peak == 1

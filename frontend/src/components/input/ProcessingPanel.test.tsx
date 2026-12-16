@@ -48,6 +48,8 @@ test("starts processing directly when the data is valid", async () => {
   await waitFor(() =>
     expect(mockedPatch).toHaveBeenCalledWith(
       expect.stringContaining("/datasets/default/results/auc"),
+      undefined,
+      expect.objectContaining({ timeout: expect.any(Number) }),
     ),
   );
   expect(mockedGet).toHaveBeenCalledWith(

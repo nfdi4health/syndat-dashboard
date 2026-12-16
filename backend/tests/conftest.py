@@ -9,8 +9,8 @@ from api.routes import app
 
 
 @pytest.fixture
-def api_client(tmp_path, monkeypatch):
-    """Run the API against a disposable, minimal dataset tree."""
+def dataset_tree(tmp_path, monkeypatch):
+    """Create a disposable, minimal dataset tree and run inside it."""
     datasets = tmp_path / "datasets"
     default = datasets / "default"
     patients = default / "patients"
@@ -54,6 +54,11 @@ def api_client(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("SYNDAT_ADMIN_USERNAME", "test-admin")
     monkeypatch.setenv("SYNDAT_ADMIN_PASSWORD", "test-password")
+    return tmp_path
 
+
+@pytest.fixture
+def api_client(dataset_tree):
+    """Run the API against the disposable dataset tree."""
     with TestClient(app) as client:
         yield client

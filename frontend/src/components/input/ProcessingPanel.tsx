@@ -10,6 +10,12 @@ type State = {
   checking: boolean;
   report: ValidationReport | null;
   failureMessage: string;
+  /**
+   * Resources run one after another. The backend computes them serially as
+   * well, so firing all requests at once only makes the later ones wait long
+   * enough for a proxy in front of the API to time them out (HTTP 504).
+   */
+  activeResource: number;
 };
 
 const RESOURCES = [
@@ -34,6 +40,7 @@ class ProcessingPanel extends React.Component<{}, State> {
       checking: false,
       report: null,
       failureMessage: "",
+      activeResource: 0,
     };
   }
 
@@ -43,6 +50,7 @@ class ProcessingPanel extends React.Component<{}, State> {
       checking: true,
       report: null,
       failureMessage: "",
+      activeResource: 0,
     });
 
     axios
@@ -124,15 +132,30 @@ class ProcessingPanel extends React.Component<{}, State> {
     );
   };
 
+  handleResourceFinished = () => {
+    this.setState((state) => ({ activeResource: state.activeResource + 1 }));
+  };
+
   renderStatusIndicators = () => {
-    const { processingTriggered, checking, report, failureMessage } = this.state;
+    const {
+      processingTriggered,
+      checking,
+      report,
+      failureMessage,
+      activeResource,
+    } = this.state;
 
     if (processingTriggered) {
       return (
         <div>
           {report && report.warnings.length > 0 && this.renderFindings(report, true)}
-          {RESOURCES.map((resource) => (
-            <ProcessingStatusIndicator key={resource} resource={resource} />
+          {RESOURCES.map((resource, index) => (
+            <ProcessingStatusIndicator
+              key={resource}
+              resource={resource}
+              start={index === activeResource}
+              onFinish={this.handleResourceFinished}
+            />
           ))}
         </div>
       );
