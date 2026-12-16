@@ -10,7 +10,6 @@ import numpy as np
 import logging
 
 import syndat
-import pandas as pd
 
 from typing import List, Optional
 
@@ -580,13 +579,26 @@ def download_datasets_resources(credentials: HTTPBasicCredentials = Depends(auth
 def apply_post_processing_to_synthetic_data(normalize_scale: bool = False,
                                             assert_minmax: bool = False,
                                             normalize_float_precision: bool = False):
-    synthetic_data = pd.read_csv("datasets/default/patients/synthetic.csv")
-    real_data = pd.read_csv("datasets/default/patients/real.csv")
-    if normalize_scale:
-        synthetic_data = syndat.postprocessing.normalize_scale(real_data, synthetic_data)
-    if assert_minmax:
-        synthetic_data = syndat.postprocessing.assert_minmax(real_data, synthetic_data)
-    if normalize_float_precision:
-        synthetic_data = syndat.postprocessing.normalize_float_precision(real_data, synthetic_data)
-    synthetic_data.to_csv("datasets/default/patients/synthetic.csv", index=False)
+    patients_dir = "datasets/default/patients"
+
+    def postprocess():
+        real_data, _ = sanity.read_patient_csv(
+            os.path.join(patients_dir, "real.csv"), "Real data"
+        )
+        synthetic_data, _ = sanity.read_patient_csv(
+            os.path.join(patients_dir, "synthetic.csv"), "Synthetic data"
+        )
+        if normalize_scale:
+            synthetic_data = syndat.postprocessing.normalize_scale(real_data, synthetic_data)
+        if assert_minmax:
+            synthetic_data = syndat.postprocessing.assert_minmax(real_data, synthetic_data)
+        if normalize_float_precision:
+            synthetic_data = syndat.postprocessing.normalize_float_precision(
+                real_data, synthetic_data
+            )
+        synthetic_data.to_csv(os.path.join(patients_dir, "synthetic.csv"), index=False)
+
+    # The rewrite replaces the file the result processing reads, so it takes the
+    # same lock instead of racing with a running computation.
+    _run_processing(postprocess)
     return {"message": "Post-processing applied to synthetic data."}

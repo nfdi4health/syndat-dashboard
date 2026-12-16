@@ -3,6 +3,8 @@ import json
 import os
 import zipfile
 
+import pandas as pd
+
 
 def test_info_endpoints_are_deterministic(api_client, monkeypatch):
     monkeypatch.delenv("SYNDAT_VERSION", raising=False)
@@ -183,6 +185,40 @@ def test_upload_of_one_side_is_not_judged_against_stale_counterpart(api_client):
     response = _upload(api_client, "real", "SUBJID,height\n" + rows + "\n")
 
     assert response.status_code == 200
+
+
+def test_post_processing_rescales_float_columns_next_to_text_columns(api_client):
+    # Text columns are what used to break the normalize scale option.
+    header = "SUBJID,age,sex,weight\n"
+    assert _upload(api_client, "real", header + "1,30,F,60.5\n2,40,M,80.0\n").status_code == 200
+    assert _upload(api_client, "synthetic", header + "1,31,F,50.0\n2,41,M,90.0\n").status_code == 200
+
+    response = api_client.patch(
+        "/datasets/default/patients/synthetic/postprocessing",
+        params={"normalize_scale": True},
+    )
+
+    assert response.status_code == 201
+    assert response.json() == {"message": "Post-processing applied to synthetic data."}
+    stored = pd.read_csv("datasets/default/patients/synthetic.csv")
+    assert stored["sex"].tolist() == ["F", "M"]
+    assert stored["weight"].tolist() == [60.5, 80.0]
+
+
+def test_post_processing_rewrites_all_rows_not_the_processing_sample(api_client):
+    header = "SUBJID,age,sex\n"
+    rows = "".join(f"{index},{20 + index},F\n" for index in range(1, 1101))
+    assert _upload(api_client, "real", header + rows).status_code == 200
+    assert _upload(api_client, "synthetic", header + rows).status_code == 200
+
+    response = api_client.patch(
+        "/datasets/default/patients/synthetic/postprocessing",
+        params={"assert_minmax": True},
+    )
+
+    assert response.status_code == 201
+    with open("datasets/default/patients/synthetic.csv", encoding="utf-8") as stored:
+        assert len(stored.readlines()) == 1101
 
 
 def test_validation_endpoint_accepts_aligned_data(api_client):
