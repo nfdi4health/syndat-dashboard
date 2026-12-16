@@ -13,6 +13,11 @@ export function fixture(name: string): string {
   return path.join(process.cwd(), "fixtures", name);
 }
 
+/** Absolute path of a file in the repository's `demo-data` directory. */
+export function demoData(name: string): string {
+  return path.join(process.cwd(), "..", "demo-data", name);
+}
+
 /** Number of resources the Input page triggers when processing starts. */
 export const PROCESSING_RESOURCES = 11;
 
